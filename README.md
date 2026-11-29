@@ -9,7 +9,7 @@
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](#-quick-start)
 [![NumPy](https://img.shields.io/badge/NumPy-columns-013243?style=for-the-badge&logo=numpy&logoColor=white)](#-column-reference)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](LICENSE)
-
+[![PyPI](https://img.shields.io/pypi/v/fastpcap?style=for-the-badge)
 [![Platforms](https://img.shields.io/badge/Linux%20%7C%20Windows%20%7C%20macOS-supported-8b5cf6?style=flat-square)](#-releasing)
 [![Fuzzed](https://img.shields.io/badge/fuzzed-ASan%20%2B%20UBSan-ef4444?style=flat-square)](#-robustness)
 [![pybind11](https://img.shields.io/badge/bindings-pybind11-0ea5e9?style=flat-square)](#-project-layout)
