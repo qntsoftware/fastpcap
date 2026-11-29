@@ -1,0 +1,41 @@
+name: wheels
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pypa/cibuildwheel@v3.2.1
+      - uses: actions/upload-artifact@v4
+        with: { name: wheels-${{ matrix.os }}, path: wheelhouse/*.whl }
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx run build --sdist
+      - uses: actions/upload-artifact@v4
+        with: { name: sdist, path: dist/*.tar.gz }
+  sanitize:   # ASan+UBSan mutation fuzzing of the C++ core on every push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 tests/make_seeds.py /tmp/seeds
+          g++ -std=c++17 -O1 -g -DFP_STANDALONE -fsanitize=address,undefined -fno-sanitize-recover=undefined fuzz/fuzz_reader.cpp -o fuzz_sa
+          for f in /tmp/seeds/*; do ./fuzz_sa "$f" 50000; done
+  publish:
+    needs: [build, sdist]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions: { id-token: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - uses: pypa/gh-action-pypi-publish@release/v1
