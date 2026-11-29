@@ -1,0 +1,33 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "fastpcap"
+version = "0.1.0"
+description = "Fast, memory-safe pcap/pcapng analysis: C++ core, NumPy columns, flows and statistics"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.22"]
+keywords = ["pcap", "pcapng", "network", "packet", "security", "dns", "tls", "ja3", "netflow"]
+classifiers = [
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3",
+  "Topic :: System :: Networking :: Monitoring",
+  "Topic :: Security",
+]
+
+[project.optional-dependencies]
+pandas = ["pandas"]
+test = ["pytest"]
+
+[tool.scikit-build]
+wheel.packages = ["python/fastpcap"]
+sdist.include = ["src/*", "tools/*", "python/*", "tests/*", "fuzz/*"]
+
+[tool.cibuildwheel]
+build = "cp39-* cp310-* cp311-* cp312-* cp313-*"
+skip = "*-musllinux_i686 *-win32 *_i686"
+test-requires = "pytest"
+test-command = "pytest {project}/tests -q"
