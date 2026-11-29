@@ -4,7 +4,7 @@
 
 <br/>
 
-[![PyPI](https://img.shields.io/pypi/v/fastpcap?style=for-the-badge)(#-pip)
+[PyPI](https://img.shields.io/pypi/v/fastpcap?style=for-the-badge)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?style=for-the-badge&logo=cplusplus&logoColor=white)](#-build-from-source)
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](#-quick-start)
 [![NumPy](https://img.shields.io/badge/NumPy-columns-013243?style=for-the-badge&logo=numpy&logoColor=white)](#-column-reference)
