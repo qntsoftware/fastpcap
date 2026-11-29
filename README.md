@@ -3,7 +3,7 @@
 <img src="https://i.hizliresim.com/ltefwh5k.png" alt="fastpcap" width="100%"/>
 
 <br/>
-
+[![PyPI](https://img.shields.io/pypi/v/fastpcap?style=for-the-badge)](https://pypi.org/project/fastpcap/)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?style=for-the-badge&logo=cplusplus&logoColor=white)](#-build-from-source)
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](#-quick-start)
 [![NumPy](https://img.shields.io/badge/NumPy-columns-013243?style=for-the-badge&logo=numpy&logoColor=white)](#-column-reference)
@@ -40,8 +40,6 @@ Python packet libraries are convenient, but parsing millions of packets in pure 
 ```bash
 pip install fastpcap
 ```
-
-> The package is not on PyPI until the first release is published. Until then, use [Build from source](#-build-from-source).
 
 ## 🚀 Quick start
 
