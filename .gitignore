@@ -1,0 +1,57 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# --- Build output ---
+build/
+dist/
+wheelhouse/
+_skbuild/
+.scikit-build/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+*.so
+*.pyd
+*.dll
+*.dylib
+*.exe
+*.obj
+*.o
+*.lib
+*.exp
+*.pdb
+*.ilk
+
+# --- Local tools and fuzzing artifacts ---
+fp_dump
+fuzz_sa
+fuzz_reader
+crash-*
+leak-*
+oom-*
+timeout-*
+
+# --- Capture files (can contain private traffic, keep them out of the repo) ---
+*.pcap
+*.pcapng
+*.cap
+# but keep tiny test fixtures if you add any on purpose:
+!tests/data/*.pcap
+!tests/data/*.pcapng
+
+# --- Editors and OS ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
