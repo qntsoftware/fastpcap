@@ -227,6 +227,11 @@ git clone https://github.com/qntsoftware/fastpcap
 cd fastpcap
 pip install -e .
 pytest tests -q
+
+# OR
+python -m venv venv
+source venv/bin/activate
+pip install fastpcap
 ```
 
 **Standalone C++ tool** (no Python needed, the core is header-only):
