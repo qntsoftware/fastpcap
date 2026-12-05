@@ -257,20 +257,29 @@ fastpcap/
 └── tools/fp_dump.cpp   standalone CLI
 ```
 
+## ✨ What's new in v0.1.1
+
+* **TCP stream reassembly** (`cap.streams`, `fastpcap.read_streams()`): bidirectional 32-bit sequence-aware reassembly with out-of-order segment buffering and multi-segment L7 detection (split TLS `ClientHello`/`ServerHello`, HTTP/1.x, HTTP/2).
+* **IP defragmentation** (`summary["defragmented"]`): IPv4 and IPv6 (`nh=44`) fragment reassembly with interval merging and automatic L4/L7 decoding on completed datagrams.
+* **Tunnel decapsulation** (`packets["tunnel"]`, `packets["tunnel_id"]`, `summary["tunnels"]`): GRE (IP proto 47, key & TEB) and VXLAN (UDP 4789, VNI extraction).
+* **HTTP/2 & HPACK** (`L7_HTTP2`): cleartext HTTP/2 preface/frame parsing and RFC 7541 HPACK header decoding (`:method`, `:path`, `:authority`, `:status`).
+* **Encrypted QUIC decryption**: zero-dependency C++17 crypto (`SHA-256`/`384`, `HKDF`, `AES-128/256-GCM`, `ChaCha20-Poly1305`) for keyless QUIC v1/v2 Initial decryption (SNI & JA3 extraction) plus optional `keylog` / `keylog_text` (`SSLKEYLOGFILE`) support for Handshake and 1-RTT traffic.
+
 ## 🚢 Releasing
 
 ```bash
-git tag v0.1.0 && git push --tags
+git tag v0.1.1 && git push --tags
 ```
 
 `.github/workflows/wheels.yml` builds wheels for Linux, Windows and macOS with cibuildwheel and publishes to PyPI via Trusted Publishing, so no API token is stored in the repo.
 
 ## 🗺️ Roadmap
 
-- [ ] TCP stream reassembly
-- [ ] IP defragmentation
-- [ ] Tunnel decapsulation (GRE, VXLAN)
-- [ ] HTTP/2 and DNS-over-TLS awareness
+- [x] TCP stream reassembly
+- [x] IP defragmentation
+- [x] Tunnel decapsulation (GRE, VXLAN)
+- [x] HTTP/2 (HPACK) and encrypted QUIC decryption
+- [ ] DNS-over-TLS awareness
 - [ ] Streaming iterator API for captures larger than memory
 
 ## 🤝 Contributing

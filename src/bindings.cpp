@@ -10,10 +10,10 @@ namespace py = pybind11;
 using namespace fastpcap;
 
 #ifndef FASTPCAP_VERSION
-#define FASTPCAP_VERSION "0.1.0"
+#define FASTPCAP_VERSION "0.1.1"
 #endif
 
-static const char* const L7_NAME[] = {"none", "dns", "http", "tls", "dhcp", "ssh", "ntp", "quic", "arp"};
+static const char* const L7_NAME[] = {"none", "dns", "http", "tls", "dhcp", "ssh", "ntp", "quic", "arp", "http2"};
 
 // Move a std::vector into a NumPy array without copying; the vector lives as long as the array.
 template <class T>
@@ -79,6 +79,9 @@ static py::dict summary_dict(const Summary& s) {
     d["arp"] = s.arp;
     d["vlan"] = s.vlan;
     d["fragments"] = s.fragments;
+    d["defragmented"] = s.defragmented;
+    d["tunnels"] = s.tunnels;
+    d["tcp_streams"] = s.tcp_streams;
     d["ip_checksum_bad"] = s.ip_csum_bad;
     d["l4_checksum_bad"] = s.l4_csum_bad;
     d["out_of_order_timestamps"] = s.out_of_order_ts;
@@ -86,7 +89,7 @@ static py::dict summary_dict(const Summary& s) {
     for (auto& kv : s.proto_counts) pc[py::int_(int(kv.first))] = kv.second;
     d["proto_counts"] = pc;
     py::dict l7;
-    for (int i = 1; i < 9; i++)
+    for (int i = 1; i < 10; i++)
         if (s.l7_counts[i]) l7[L7_NAME[i]] = s.l7_counts[i];
     d["l7_counts"] = l7;
     d["packet_size"] = stats_dict(s.size);
@@ -153,6 +156,8 @@ static py::dict packets_dict(PacketColumns&& c) {
     d["icmp_code"] = to_np(std::move(c.icmp_code));
     d["l7"] = to_np(std::move(c.l7));
     d["app_code"] = to_np(std::move(c.app_code));
+    d["tunnel"] = to_np(std::move(c.tunnel));
+    d["tunnel_id"] = to_np(std::move(c.tunnel_id));
     d["info"] = to_list(c.info);
     d["extra"] = to_list(c.extra);
     return d;
@@ -275,17 +280,41 @@ static py::dict flows_dict(std::vector<Flow>& fl) {
     return o;
 }
 
+static py::list streams_list(const std::vector<TcpStream>& st) {
+    py::list out;
+    for (const TcpStream& s : st) {
+        py::dict d;
+        d["src"] = ip_to_string(s.client.b, s.ip_ver);
+        d["dst"] = ip_to_string(s.server.b, s.ip_ver);
+        d["sport"] = int(s.sport);
+        d["dport"] = int(s.dport);
+        d["ip_ver"] = int(s.ip_ver);
+        d["l7"] = s.l7 < 10 ? L7_NAME[s.l7] : "none";
+        d["app_code"] = s.app_code;
+        d["info"] = s.info;
+        d["extra"] = s.extra;
+        d["client_data"] = py::bytes(reinterpret_cast<const char*>(s.dir[0].data.data()), s.dir[0].data.size());
+        d["server_data"] = py::bytes(reinterpret_cast<const char*>(s.dir[1].data.data()), s.dir[1].data.size());
+        d["truncated"] = s.dir[0].truncated || s.dir[1].truncated;
+        d["gaps"] = int(s.dir[0].gaps + s.dir[1].gaps);
+        out.append(d);
+    }
+    return out;
+}
+
 static py::dict result_dict(Result&& r, const Options& o) {
     py::dict out;
     out["meta"] = meta_dict(r.info);
     out["summary"] = summary_dict(r.summary);
     if (o.packets) out["packets"] = packets_dict(std::move(r.pk));
     if (o.flows) out["flows"] = flows_dict(r.flows);
+    if (o.streams) out["streams"] = streams_list(r.streams);
     return out;
 }
 
 static Options make_options(bool packets, bool flows, bool l7, bool verify, bool entropy, uint64_t max_packets,
-                            double flow_timeout) {
+                            double flow_timeout, bool streams, size_t max_stream_bytes,
+                            const std::string& keylog, const std::string& keylog_text) {
     Options o;
     o.packets = packets;
     o.flows = flows;
@@ -294,12 +323,18 @@ static Options make_options(bool packets, bool flows, bool l7, bool verify, bool
     o.entropy = entropy;
     o.max_packets = max_packets;
     o.flow_timeout_s = flow_timeout;
+    o.streams = streams;
+    o.max_stream_bytes = max_stream_bytes;
+    o.keylog_path = keylog;
+    o.keylog_text = keylog_text;
     return o;
 }
 
 static py::dict analyze_file_py(const std::string& path, bool packets, bool flows, bool l7, bool verify, bool entropy,
-                                uint64_t max_packets, double flow_timeout) {
-    Options o = make_options(packets, flows, l7, verify, entropy, max_packets, flow_timeout);
+                                uint64_t max_packets, double flow_timeout, bool streams, size_t max_stream_bytes,
+                                const std::string& keylog, const std::string& keylog_text) {
+    Options o = make_options(packets, flows, l7, verify, entropy, max_packets, flow_timeout, streams, max_stream_bytes,
+                             keylog, keylog_text);
     Result r;
     {
         MappedFile mf(path);
@@ -310,8 +345,10 @@ static py::dict analyze_file_py(const std::string& path, bool packets, bool flow
 }
 
 static py::dict analyze_bytes_py(py::buffer buf, bool packets, bool flows, bool l7, bool verify, bool entropy,
-                                 uint64_t max_packets, double flow_timeout) {
-    Options o = make_options(packets, flows, l7, verify, entropy, max_packets, flow_timeout);
+                                 uint64_t max_packets, double flow_timeout, bool streams, size_t max_stream_bytes,
+                                 const std::string& keylog, const std::string& keylog_text) {
+    Options o = make_options(packets, flows, l7, verify, entropy, max_packets, flow_timeout, streams, max_stream_bytes,
+                             keylog, keylog_text);
     py::buffer_info info = buf.request();
     if (info.ndim != 1 || info.strides[0] != info.itemsize) throw py::value_error("buffer must be contiguous");
     Span sp{static_cast<const uint8_t*>(info.ptr), size_t(info.size) * size_t(info.itemsize)};
@@ -347,15 +384,19 @@ PYBIND11_MODULE(_core, m) {
     m.doc() = "fastpcap C++ core";
     m.attr("__version__") = FASTPCAP_VERSION;
     py::list names;
-    for (int i = 0; i < 9; i++) names.append(py::str(L7_NAME[i]));
+    for (int i = 0; i < 10; i++) names.append(py::str(L7_NAME[i]));
     m.attr("L7_NAMES") = py::tuple(names);
 
     m.def("analyze_file", &analyze_file_py, py::arg("path"), py::kw_only(), py::arg("packets") = true,
           py::arg("flows") = true, py::arg("l7") = true, py::arg("verify_checksums") = false,
-          py::arg("entropy") = true, py::arg("max_packets") = 0, py::arg("flow_timeout") = 0.0);
+          py::arg("entropy") = true, py::arg("max_packets") = 0, py::arg("flow_timeout") = 0.0,
+          py::arg("streams") = true, py::arg("max_stream_bytes") = 4 * 1024 * 1024,
+          py::arg("keylog") = "", py::arg("keylog_text") = "");
     m.def("analyze_bytes", &analyze_bytes_py, py::arg("data"), py::kw_only(), py::arg("packets") = true,
           py::arg("flows") = true, py::arg("l7") = true, py::arg("verify_checksums") = false,
-          py::arg("entropy") = true, py::arg("max_packets") = 0, py::arg("flow_timeout") = 0.0);
+          py::arg("entropy") = true, py::arg("max_packets") = 0, py::arg("flow_timeout") = 0.0,
+          py::arg("streams") = true, py::arg("max_stream_bytes") = 4 * 1024 * 1024,
+          py::arg("keylog") = "", py::arg("keylog_text") = "");
     m.def("ips_to_str", &ips_to_str, py::arg("addrs"), py::arg("ip_ver"));
     m.def("entropy", [](py::buffer b) {
         py::buffer_info i = b.request();

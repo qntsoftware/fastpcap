@@ -6,6 +6,7 @@
 
 #include "decode.hpp"
 #include "reader.hpp"
+#include "reconstruct.hpp"
 
 namespace fastpcap {
 
@@ -15,17 +16,21 @@ struct Options {
     bool l7 = true;
     bool verify_checksums = false;
     bool entropy = true;           // per-flow payload byte entropy (first 4 KiB of payload)
+    bool streams = true;           // TCP stream reassembly
     uint64_t max_packets = 0;      // 0 = unlimited
     double flow_timeout_s = 0.0;   // 0 = flows never expire by idle time
+    size_t max_stream_bytes = 4 * 1024 * 1024;
+    std::string keylog_path;
+    std::string keylog_text;
 };
 
 // ------------------------------------------------------------------ columns
 struct PacketColumns {
     std::vector<uint64_t> ts_ns;
-    std::vector<uint32_t> wirelen, caplen, seq, ack, payload_len, app_code;
+    std::vector<uint32_t> wirelen, caplen, seq, ack, payload_len, app_code, tunnel_id;
     std::vector<uint16_t> ethertype, vlan, ip_id, sport, dport, window, tcp_mss;
     std::vector<uint8_t> ip_ver, proto, ttl, tos, tcp_flags, tcp_ws, frag, ip_csum, l4_csum;
-    std::vector<uint8_t> icmp_type, icmp_code, l7;
+    std::vector<uint8_t> icmp_type, icmp_code, l7, tunnel;
     std::vector<uint8_t> src, dst;  // n * 16 bytes
     std::vector<std::string> info, extra;
     size_t size() const { return ts_ns.size(); }
@@ -214,6 +219,7 @@ struct Summary {
     uint64_t packets = 0, bytes = 0, undecoded = 0;
     uint64_t first_ts_ns = 0, last_ts_ns = 0;
     uint64_t ipv4 = 0, ipv6 = 0, arp = 0, vlan = 0, fragments = 0;
+    uint64_t defragmented = 0, tunnels = 0, tcp_streams = 0;
     uint64_t ip_csum_bad = 0, l4_csum_bad = 0;
     uint64_t out_of_order_ts = 0;
     std::map<uint8_t, uint64_t> proto_counts;
@@ -231,6 +237,7 @@ struct Result {
     Summary summary;
     PacketColumns pk;
     std::vector<Flow> flows;
+    std::vector<TcpStream> streams;
 };
 
 namespace detail {
@@ -274,16 +281,88 @@ inline void analyze(Span file, const Options& o, Result& r) {
 
     Decoded d;
     FlowTable ft(o);
+    IpDefragmenter defrag;
+    TcpReassembler tcp_re(o.streams, o.max_stream_bytes);
+    quic::KeyLog kl;
+    if (!o.keylog_path.empty()) kl.load_file(o.keylog_path);
+    if (!o.keylog_text.empty()) kl.load_text(o.keylog_text);
+    QuicKeyLogTracker quic_tracker(kl);
+
     Summary& s = r.summary;
     std::unordered_map<Addr, detail::Count, AddrHash> src_map, dst_map;
     std::map<uint32_t, uint64_t> port_map;
     bool have_prev = false;
     uint64_t prev_ts = 0;
+    std::vector<uint8_t> reassembled_buf;
 
     r.info = read_capture(file, [&](const RawPacket& rp) -> bool {
         if (o.max_packets && s.packets >= o.max_packets) return false;
         d.reset();
         decode_frame(rp.data, rp.linktype, dop, d);
+        Span active_frame = rp.data;
+
+        if (d.frag) {
+            uint8_t rproto = 0;
+            if (defrag.feed(d, rp.data, rp.ts_ns, reassembled_buf, rproto)) {
+                s.defragmented++;
+                d.proto = rproto;
+                active_frame = Span{reassembled_buf.data(), reassembled_buf.size()};
+                decode_l4(active_frame, 0, active_frame.n, true, d.ip_ver == 6, dop, d);
+            }
+        }
+
+        if (o.l7 && !kl.empty() && d.proto == 17 && (d.sport == 443 || d.dport == 443) &&
+            active_frame.has(d.payload_off, d.payload_len) && d.payload_len > 0) {
+            Span pl{active_frame.p + d.payload_off, d.payload_len};
+            quic::DecryptedQuicInfo qi;
+            if (d.l7 == L7_QUIC) {
+                if (quic::decrypt_quic_initial(pl, qi)) {
+                    quic_tracker.register_initial(qi, d.src, d.dst, d.sport, d.dport);
+                }
+            }
+            if (!qi.decrypted && quic_tracker.try_decrypt_with_keylog(pl, d.src, d.dst, d.sport, d.dport, qi)) {
+                d.l7 = L7_QUIC;
+                if (qi.version) d.app_code = qi.version;
+                if (!qi.frames_summary.empty()) d.extra = qi.frames_summary;
+                if (qi.crypto_data.size() >= 4) {
+                    Span cr{qi.crypto_data.data(), qi.crypto_data.size()};
+                    uint8_t ht = cr.u8(0);
+                    uint32_t saved_ver = d.app_code;
+                    if (ht == 1) parse_client_hello_body(cr, 4, d);
+                    else if (ht == 2) parse_server_hello_body(cr, 4, d);
+                    d.l7 = L7_QUIC;
+                    if (saved_ver) d.app_code = saved_ver;
+                }
+            }
+        }
+
+        if (d.proto == 6 && d.ip_ver != 0 && (!d.frag || active_frame.p == reassembled_buf.data())) {
+            Span tcp_pl = active_frame.has(d.payload_off, d.payload_len)
+                              ? Span{active_frame.p + d.payload_off, d.payload_len}
+                              : Span{};
+            int new_dir = -1;
+            TcpStream* st = tcp_re.feed(d, tcp_pl, new_dir);
+            if (st && new_dir >= 0 && o.l7 &&
+                (d.l7 == L7_NONE || (d.l7 == L7_TLS && d.info.empty()) || st->l7 == L7_HTTP2)) {
+                Span sspan{st->dir[new_dir].data.data(), st->dir[new_dir].data.size()};
+                bool matched = false;
+                if (d.l7 == L7_NONE || (d.l7 == L7_TLS && d.info.empty())) {
+                    if (parse_tls(sspan, d) && !d.info.empty()) matched = true;
+                    else if (parse_http2_decoded(sspan, d, st->l7 == L7_HTTP2)) matched = true;
+                    else if (d.l7 == L7_NONE && parse_http(sspan, d)) matched = true;
+                } else if (st->l7 == L7_HTTP2 && d.l7 == L7_NONE) {
+                    if (parse_http2_decoded(tcp_pl, d, true)) matched = true;
+                }
+                if (matched) {
+                    if (st->l7 == L7_NONE || (st->l7 == d.l7 && st->info.empty() && !d.info.empty())) {
+                        st->l7 = d.l7;
+                        st->app_code = d.app_code;
+                        st->info = d.info;
+                        st->extra = d.extra;
+                    }
+                }
+            }
+        }
 
         s.packets++;
         s.bytes += rp.wirelen;
@@ -301,6 +380,7 @@ inline void analyze(Span file, const Options& o, Result& r) {
 
         if (!d.l3) s.undecoded++;
         if (d.vlan != 0xFFFF) s.vlan++;
+        if (d.tunnel != TUNNEL_NONE) s.tunnels++;
         if (d.ip_ver == 4) s.ipv4++;
         else if (d.ip_ver == 6) s.ipv6++;
         else if (d.l7 == L7_ARP) s.arp++;
@@ -318,7 +398,7 @@ inline void analyze(Span file, const Options& o, Result& r) {
             dc.pkts++;
             dc.bytes += rp.wirelen;
             if (d.proto == 6 || d.proto == 17) port_map[(uint32_t(d.proto) << 16) | d.dport]++;
-            if (o.flows) ft.update(d, rp.ts_ns, rp.wirelen, rp.data);
+            if (o.flows) ft.update(d, rp.ts_ns, rp.wirelen, active_frame);
         }
 
         if (o.packets) {
@@ -330,6 +410,7 @@ inline void analyze(Span file, const Options& o, Result& r) {
             c.ack.push_back(d.ack);
             c.payload_len.push_back(d.payload_len);
             c.app_code.push_back(d.app_code);
+            c.tunnel_id.push_back(d.tunnel_id);
             c.ethertype.push_back(d.ethertype);
             c.vlan.push_back(d.vlan);
             c.ip_id.push_back(d.ip_id);
@@ -349,6 +430,7 @@ inline void analyze(Span file, const Options& o, Result& r) {
             c.icmp_type.push_back(d.icmp_type);
             c.icmp_code.push_back(d.icmp_code);
             c.l7.push_back(d.l7);
+            c.tunnel.push_back(d.tunnel);
             c.src.insert(c.src.end(), d.src.b, d.src.b + 16);
             c.dst.insert(c.dst.end(), d.dst.b, d.dst.b + 16);
             c.info.push_back(d.info);
@@ -356,6 +438,10 @@ inline void analyze(Span file, const Options& o, Result& r) {
         }
         return true;
     });
+
+    tcp_re.finalize();
+    s.tcp_streams = tcp_re.streams().size();
+    if (o.streams) r.streams = std::move(tcp_re.streams());
 
     s.unique_src = src_map.size();
     s.unique_dst = dst_map.size();

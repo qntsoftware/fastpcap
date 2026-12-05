@@ -8,7 +8,7 @@
 
 using namespace fastpcap;
 
-static const char* L7N[] = {"-", "dns", "http", "tls", "dhcp", "ssh", "ntp", "quic", "arp"};
+static const char* L7N[] = {"-", "dns", "http", "tls", "dhcp", "ssh", "ntp", "quic", "arp", "http2"};
 
 int main(int argc, char** argv) {
     if (argc < 2) {
@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
         std::printf("iat_mean=%.6f iat_std=%.6f src_H=%.4f dst_H=%.4f dport_H=%.4f csum_bad=%llu/%llu\n", s.iat.mean,
                     s.iat.stddev(), s.src_entropy, s.dst_entropy, s.dport_entropy, (unsigned long long)s.ip_csum_bad,
                     (unsigned long long)s.l4_csum_bad);
-        for (int i = 1; i < 9; i++)
+        for (int i = 1; i < 10; i++)
             if (s.l7_counts[i]) std::printf("l7 %s=%llu\n", L7N[i], (unsigned long long)s.l7_counts[i]);
         const PacketColumns& c = r.pk;
         for (int i = 0; i < show_packets && size_t(i) < c.size(); i++) {
@@ -48,7 +48,7 @@ int main(int argc, char** argv) {
                         i, c.vlan[i], double(c.ts_ns[i]) / 1e9, c.wirelen[i], c.ip_ver[i], c.proto[i],
                         ip_to_string(&c.src[16 * i], c.ip_ver[i]).c_str(), c.sport[i],
                         ip_to_string(&c.dst[16 * i], c.ip_ver[i]).c_str(), c.dport[i], c.tcp_flags[i],
-                        c.payload_len[i], L7N[c.l7[i] < 9 ? c.l7[i] : 0], c.app_code[i], c.info[i].c_str(),
+                        c.payload_len[i], L7N[c.l7[i] < 10 ? c.l7[i] : 0], c.app_code[i], c.info[i].c_str(),
                         c.extra[i].c_str(), c.ip_csum[i], c.l4_csum[i]);
         }
         if (show_flows) {
@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
                             ip_to_string(f.a.b, f.ip_ver).c_str(), f.pa, ip_to_string(f.b.b, f.ip_ver).c_str(), f.pb,
                             f.proto, (unsigned long long)f.pkts[0], (unsigned long long)f.pkts[1],
                             (unsigned long long)f.bytes[0], (unsigned long long)f.bytes[1], f.duration_s(), f.iat.cv(),
-                            f.entropy(), (long long)f.rtt_ns, f.retrans, L7N[f.l7 < 9 ? f.l7 : 0], f.info.c_str());
+                            f.entropy(), (long long)f.rtt_ns, f.retrans, L7N[f.l7 < 10 ? f.l7 : 0], f.info.c_str());
             }
         }
     } catch (const std::exception& e) {
