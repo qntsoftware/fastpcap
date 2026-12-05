@@ -219,6 +219,22 @@ def test_quic_initial_decryption():
     assert cap.packets["extra"][0] == hashlib.md5(b"771,4865-4866-49195,0-10-11-43,29-23,0").hexdigest()
 
 
+def test_tcp_seq_int32_min_boundary():
+    """Ensure seq - next_seq == 0x80000000 (INT32_MIN) and 32-bit wraparound do not trigger UB or corrupt stream."""
+    c, s = "10.0.0.2", "10.0.0.3"
+    t = 1700000000.0
+    fr = [
+        (t, g.eth(g.ipv4(c, s, 6, g.tcp(c, s, 40000, 80, 0xFFFFFFFC, 0, 0x18, b"hello ")))),
+        # seq == next_seq (0xFFFFFFFC + 6 = 0x00000002): 32-bit wraparound
+        (t + 0.01, g.eth(g.ipv4(c, s, 6, g.tcp(c, s, 40000, 80, 0x00000002, 0, 0x18, b"world")))),
+        # seq == next_seq + 0x80000000 (diff == INT32_MIN == -2147483648): must be ignored safely without UB
+        (t + 0.02, g.eth(g.ipv4(c, s, 6, g.tcp(c, s, 40000, 80, 0x80000007, 0, 0x18, b"bogus")))),
+    ]
+    cap = fastpcap.read_bytes(_to_pcap_bytes(fr))
+    assert len(cap.streams) == 1
+    assert cap.streams[0]["client_data"] == b"hello world"
+
+
 def _to_pcap_bytes(frames):
     out = struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
     for ts, data in frames:

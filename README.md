@@ -257,9 +257,11 @@ fastpcap/
 └── tools/fp_dump.cpp   standalone CLI
 ```
 
-## ✨ What's new in v0.1.1
+## 📝 Updates
 
-* **TCP stream reassembly** (`cap.streams`, `fastpcap.read_streams()`): bidirectional 32-bit sequence-aware reassembly with out-of-order segment buffering and multi-segment L7 detection (split TLS `ClientHello`/`ServerHello`, HTTP/1.x, HTTP/2).
+### v0.1.1
+
+* **TCP stream reassembly** (`cap.streams`, `fastpcap.read_streams()`): bidirectional 32-bit sequence-aware reassembly (UB-safe unsigned wraparound) with out-of-order segment buffering and multi-segment L7 detection (split TLS `ClientHello`/`ServerHello`, HTTP/1.x, HTTP/2).
 * **IP defragmentation** (`summary["defragmented"]`): IPv4 and IPv6 (`nh=44`) fragment reassembly with interval merging and automatic L4/L7 decoding on completed datagrams.
 * **Tunnel decapsulation** (`packets["tunnel"]`, `packets["tunnel_id"]`, `summary["tunnels"]`): GRE (IP proto 47, key & TEB) and VXLAN (UDP 4789, VNI extraction).
 * **HTTP/2 & HPACK** (`L7_HTTP2`): cleartext HTTP/2 preface/frame parsing and RFC 7541 HPACK header decoding (`:method`, `:path`, `:authority`, `:status`).

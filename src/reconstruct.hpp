@@ -212,7 +212,7 @@ class TcpReassembler {
             }
             int32_t diff = int32_t(d.seq - st.next_seq);
             if (diff <= 0) {
-                uint32_t overlap = uint32_t(-diff);
+                uint32_t overlap = st.next_seq - d.seq;
                 if (overlap < payload.n) {
                     append_data(st, payload.p + overlap, payload.n - overlap);
                     st.next_seq += uint32_t(payload.n - overlap);
@@ -278,7 +278,7 @@ class TcpReassembler {
             auto it = st.ooo.begin();
             int32_t diff = int32_t(it->first - st.next_seq);
             if (diff > 0) break;
-            uint32_t overlap = uint32_t(-diff);
+            uint32_t overlap = st.next_seq - it->first;
             if (overlap < it->second.size()) {
                 append_data(st, it->second.data() + overlap, it->second.size() - overlap);
                 st.next_seq += uint32_t(it->second.size() - overlap);
